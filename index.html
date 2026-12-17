@@ -29,6 +29,7 @@
         </div>
 
         <nav class="top-nav" aria-label="Công cụ nhanh">
+          <button id="unlock" type="button">Unlock all body</button>
           <div id="exploreActions" class="explore-actions" hidden>
             <button id="guideBtn" class="round" type="button" title="Hướng dẫn tương tác" aria-label="Hướng dẫn tương tác">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 4.6 1.3c0 1.6-2.1 2-2.1 3.4M12 17.5h.01" /></svg>
@@ -175,6 +176,13 @@
       </dialog>
 
       <!-- Guide Dialog -->
+      <dialog id="quiz" class="paper-dialog" aria-labelledby="puzzle">
+        <form method="dialog"><button class="close-btn" aria-label="Đóng">×</button></form>
+        <div class="editorial-title">Mở khóa toàn thân</div>
+        <h1 id="puzzle">1 + 1 = ?</h1>
+        <div class="answers"><button>1</button><button>2</button><button>11</button></div>
+        <p role="status">Chọn đáp án để mở khóa.</p>
+      </dialog>
       <dialog id="guideDialog" class="paper-dialog guide-dialog">
         <button id="closeGuideBtn" class="close-btn" type="button" aria-label="Đóng hướng dẫn">
           <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>

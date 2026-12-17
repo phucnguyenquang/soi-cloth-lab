@@ -1,3 +1,4 @@
+import { outfit, portrait } from './reveal';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import './style.css';
@@ -44,8 +45,11 @@ const camera = new THREE.PerspectiveCamera(
   20,
 );
 
-const LOOK_TARGET_BASE = new THREE.Vector3(0, 0.642, 0);
-const BASE_CAM_DIST = 1.48;
+
+const BASE_CAM_DIST = 1.99;
+let unlocked = false, reveal = 0;
+const quiz = $<HTMLDialogElement>('#quiz');
+const unlock = $<HTMLButtonElement>('#unlock');
 
 let camAngle = 0.08;
 let goalAngle = 0.08;
@@ -55,9 +59,11 @@ let zoomFactor = 1.0;
 let goalZoom = 1.0;
 
 function updateCameraTransform(): void {
-  const dist = BASE_CAM_DIST * THREE.MathUtils.clamp(0.56 / camera.aspect, 1, 1.075) / zoomFactor;
+  const dist = THREE.MathUtils.lerp(camera.aspect < .65 ? 2.14 : BASE_CAM_DIST, Math.max(3.24, 1.54 / camera.aspect), THREE.MathUtils.smoothstep(reveal,0,1)) / zoomFactor;
   // Slightly focus toward thigh/hem when zooming in to inspect weave
-  const targetY = THREE.MathUtils.lerp(LOOK_TARGET_BASE.y, 0.60, (zoomFactor - 1) / 1.8);
+  const zoom = (zoomFactor - 1) / 1.8;
+  const targetY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(camera.aspect < .65 ? .495 : .54, .60, zoom),
+    THREE.MathUtils.lerp(.83, 1.4, zoom), reveal);
   const cosP = Math.cos(camPitch);
   camera.position.set(
     Math.sin(camAngle) * cosP * dist,
@@ -114,6 +120,10 @@ let activeSkirt: SkirtPreset = SKIRT_PRESETS[0];
 
 // Build Skin Mannequin (Blender Studio CC0 GLB)
 const skinMat = createSkinMaterial();
+const torsoSkin = createSkinMaterial();
+const shirtLine = new THREE.Plane(new THREE.Vector3(0,-1,0),2);
+renderer.localClippingEnabled = true;
+torsoSkin.clippingPlanes = [shirtLine];
 const loader = new GLTFLoader();
 loader.load(
   `${import.meta.env.BASE_URL}models/mannequin.glb`,
@@ -122,7 +132,7 @@ loader.load(
     root.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
-        m.material = skinMat;
+        m.material = torsoSkin;
         m.receiveShadow = true;
         m.renderOrder = 1;
       }
@@ -144,6 +154,64 @@ subjectGroup.add(stockings.legs[0].mesh, stockings.legs[1].mesh);
 const skirtMat = createSkirtMaterial(activeSkirt);
 const skirt = new PleatedSkirtCloth(skirtMat);
 subjectGroup.add(skirt.mesh);
+
+unlock.hidden = !import.meta.env.HAS_PORTRAIT;
+const wardrobe = outfit(subjectGroup,skinMat,stockingMat);
+let upperBody: THREE.Group | undefined;
+let hasPortrait = false;
+function switchView(full:boolean) {
+  unlocked = full;
+  goalZoom = 1;
+  goalPitch = .04;
+  goalAngle = .08;
+  syncZoomUI();
+  dismissHint();
+  unlock.textContent = full ? 'Về chế độ vải' : 'Unlock all body';
+}
+unlock.onclick = () => {
+  if (unlocked) return switchView(false);
+  quiz.querySelector('p')!.textContent = 'Chọn đáp án để mở khóa.';
+  quiz.showModal();
+};
+quiz.querySelectorAll<HTMLButtonElement>('.answers button').forEach(button => {
+  button.onclick = async () => {
+    const status = quiz.querySelector('p')!;
+    if (button.textContent !== '2') {
+      status.textContent = 'Suýt đúng rồi! Thử lại nhé.';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Đang chuẩn bị…';
+    try {
+      upperBody = await wardrobe;
+      if (!hasPortrait) {
+        await portrait(upperBody);
+        hasPortrait = true;
+      }
+      if (quiz.open) {
+        quiz.close();
+        switchView(true);
+        if (window.AudioContext) {
+          const ctx = new AudioContext();
+          const gain = ctx.createGain();
+          gain.connect(ctx.destination);
+          gain.gain.setValueAtTime(.035,ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.65);
+          const tone = ctx.createOscillator();
+          tone.frequency.setValueAtTime(523,ctx.currentTime);
+          tone.frequency.setValueAtTime(784,ctx.currentTime+.14);
+          tone.connect(gain);
+          tone.onended = () => { void ctx.close(); };
+          tone.start();
+          tone.stop(ctx.currentTime+.68);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      status.textContent = 'Chưa tải được mô hình. Vui lòng thử lại.';
+    } finally { button.disabled = false; }
+  };
+});
 
 // Toast helper
 let toastTimer = 0;
@@ -644,6 +712,10 @@ function animate(now: number): void {
   lastTime = now;
   elapsed += dt;
 
+  const speed = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : dt / 2.4;
+  reveal = THREE.MathUtils.clamp(reveal + (unlocked ? speed : -speed), 0, 1);
+  if (upperBody) upperBody.visible = reveal > 0;
+  shirtLine.constant = reveal > 0 ? .988 : 2;
   // Smooth camera damping
   const camSmooth = 1 - Math.exp(-dt * (isOrbiting ? 22 : 11));
   camAngle += (goalAngle - camAngle) * camSmooth;
