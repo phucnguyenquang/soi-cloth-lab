@@ -1,3 +1,4 @@
+import { poseLegs } from './physics/stance';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -34,6 +35,18 @@ export async function outfit(root:T.Group,skin:T.Material,nylon:T.Material){
   const feet=scene.getObjectByName('feet') as T.Mesh;
   const arms=scene.getObjectByName('arms') as T.Mesh;
   feet.material=arms.material=skin;
+  // Swing both forearms inward around the sleeve openings.
+  const armPos=arms.geometry.attributes.position, armNormal=arms.geometry.attributes.normal;
+  const pivot=new T.Vector3(), point=new T.Vector3(), axis=new T.Vector3(0,0,1);
+  for(let i=0;i<armPos.count;i++){
+    const side=Math.sign(armPos.getX(i));
+    pivot.set(.218*side,1.13,.015);
+    point.fromBufferAttribute(armPos,i).sub(pivot).applyAxisAngle(axis,-.20*side).add(pivot);
+    armPos.setXYZ(i,point.x,point.y,point.z);
+    point.fromBufferAttribute(armNormal,i).applyAxisAngle(axis,-.20*side);
+    armNormal.setXYZ(i,point.x,point.y,point.z);
+  }
+  arms.geometry.computeBoundingSphere();
   root.add(feet);upper.add(arms);
   const g=feet.geometry.clone(), p=g.attributes.position,n=g.attributes.normal;
   const uv=[];
@@ -42,14 +55,18 @@ export async function outfit(root:T.Group,skin:T.Material,nylon:T.Material){
     uv.push(Math.atan2(z+.043,x-Math.sign(x)*.125)/(2*Math.PI), (y-.175-z*.35)/.584);
     p.setXYZ(i,x+.00115*n.getX(i),y+.00115*n.getY(i),z+.00115*n.getZ(i));
   }
+  poseLegs(feet.geometry);
+  poseLegs(g);
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   for(const name of ['aTear','aStrain'])g.setAttribute(name,new T.BufferAttribute(new Float32Array(p.count),1));
   root.add(new T.Mesh(g,nylon));
-  const shadow=new T.Mesh(new T.PlaneGeometry(.74,.42),new T.ShaderMaterial({
+  for (const [x,z] of [[-.046,.005],[.092,.085]]) {
+  const shadow=new T.Mesh(new T.PlaneGeometry(.36,.42),new T.ShaderMaterial({
     transparent:true,depthWrite:false,vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'varying vec2 v;void main(){vec2 q=vec2(abs(v.x-.5)-.19,v.y-.5);gl_FragColor=vec4(.04,.08,.09,.52*exp(-dot(q*q,vec2(98.,18.))));}'
+    fragmentShader:'varying vec2 v;void main(){vec2 q=v-.5;gl_FragColor=vec4(.04,.08,.09,.52*exp(-dot(q*q,vec2(36.,16.))));}'
   }));
-  shadow.rotation.x=-Math.PI/2;shadow.position.set(0,-.004,.025);root.add(shadow);
+  shadow.rotation.x=-Math.PI/2;shadow.position.set(x,-.004,z);root.add(shadow);
+  }
   loft(upper,linen,[[.98,.128,.082,.046],[.992,.134,.09,.046],[1.012,.146,.102,.04],[1.04,.143,.101,.04],[1.115,.156,.113,.04],[1.19,.174,.133,.04],[1.23,.176,.137,.039],[1.29,.18,.119,.031],[1.338,.192,.092,.024],[1.37,.147,.079,.022],[1.39,.063,.062,.027]],.013);
   loft(upper,skin,[[1.35,.063,.06,.029],[1.415,.052,.051,.038],[1.49,.067,.061,.048]]);
   for(const s of [-1,1]){
@@ -65,6 +82,9 @@ export async function outfit(root:T.Group,skin:T.Material,nylon:T.Material){
   loft(upper,linen,placket.map(([y,z])=>[y,.013,.004,z-.003]));
   for(const [y,z] of placket.slice(1,-1))
     oval(upper,seam,0,y,z,.006,.006,.003);
+  // Counterbalance the stance about the waistband.
+  upper.rotation.z = -.018;
+  upper.position.x = -.018;
   return upper;
 }
 

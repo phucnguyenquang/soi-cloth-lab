@@ -34,6 +34,25 @@ try {
     const buffer = leg.geometry.attributes.position;
     checkFit(buffer,buffer.count,leg.slices,.0013);
   }
+  // Check the actual posed skin against the garment, independently of the fit grid.
+  const {poseLegs} = await server.ssrLoadModule('/src/physics/stance.ts');
+  const {GLTFLoader} = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const {readFileSync} = await import('node:fs');
+  const glb = new Uint8Array(readFileSync('public/models/mannequin.glb'));
+  const {scene} = await new GLTFLoader().parseAsync(glb.buffer,'');
+  const skin = scene.children[0].geometry;
+  const rest = skin.attributes.position.clone();
+  poseLegs(skin);
+  const v = new Vector3();
+  for(let i=0;i<skin.attributes.position.count;i++){
+    v.fromBufferAttribute(skin.attributes.position,i);
+    if(v.y<.18 || v.y>.72) continue;
+    const slices = rest.getX(i)>0 ? BODY_PROFILE.leftLeg : BODY_PROFILE.rightLeg;
+    const {cx,cz}=sampleSlicesAtY(slices,v.y,0);
+    const angle=Math.atan2(v.z-cz,v.x-cx);
+    const {r}=sampleSlicesAtY(slices,v.y,angle);
+    assert(Math.hypot(v.x-cx,v.z-cz)<r+.00115,'skin protrudes through stocking at '+v.y);
+  }
   const initial = positions.array.slice();
   const anchorIdx = skirt.findClosestVertex(new Vector3(.1,.75,.2));
   const start = new Vector3().fromBufferAttribute(positions,anchorIdx);

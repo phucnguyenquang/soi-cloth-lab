@@ -1,3 +1,4 @@
+import { poseLegs } from './physics/stance';
 import { outfit, portrait } from './reveal';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -62,7 +63,7 @@ function updateCameraTransform(): void {
   const dist = THREE.MathUtils.lerp(camera.aspect < .65 ? 2.14 : BASE_CAM_DIST, Math.max(3.24, 1.54 / camera.aspect), THREE.MathUtils.smoothstep(reveal,0,1)) / zoomFactor;
   // Slightly focus toward thigh/hem when zooming in to inspect weave
   const zoom = (zoomFactor - 1) / 1.8;
-  const targetY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(camera.aspect < .65 ? .495 : .54, .60, zoom),
+  const targetY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(camera.aspect < .65 ? .482 : .509, .60, zoom),
     THREE.MathUtils.lerp(.83, 1.4, zoom), reveal);
   const cosP = Math.cos(camPitch);
   camera.position.set(
@@ -132,6 +133,7 @@ loader.load(
     root.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
+        poseLegs(m.geometry);
         m.material = torsoSkin;
         m.receiveShadow = true;
         m.renderOrder = 1;
@@ -763,7 +765,7 @@ function animate(now: number): void {
 
   // Position floating grab hint on the right thigh until dismissed
   if (!hintDismissed) {
-    hintWorldPos.x = window.innerWidth < 560 ? -0.095 : 0.095;
+    hintWorldPos.set(window.innerWidth < 560 ? -.065 : .084, .56, window.innerWidth < 560 ? .065 : .13);
     hintProjected.copy(hintWorldPos).applyMatrix4(subjectGroup.matrixWorld).project(camera);
     const hx = (hintProjected.x * 0.5 + 0.5) * window.innerWidth;
     const hy = (-hintProjected.y * 0.5 + 0.5) * window.innerHeight;

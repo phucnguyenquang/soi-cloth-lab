@@ -1,3 +1,4 @@
+import { stanceAt } from './stance';
 import * as THREE from 'three';
 import rawProfile from '../data/bodyProfile.json';
 
@@ -23,7 +24,23 @@ export interface BodyProfile {
   rightLeg: BodySlice[];
 }
 
-export const BODY_PROFILE: BodyProfile = rawProfile as BodyProfile;
+function poseSlice(slice: BodySlice): BodySlice {
+  const side = Math.sign(slice.cx);
+  const { dx, dz, turn } = stanceAt(slice.y, side);
+  const x = slice.cx - side * .125, z = slice.cz + .043;
+  return {
+    ...slice,
+    cx: side * .125 + dx + x * Math.cos(turn) - z * Math.sin(turn),
+    cz: -.043 + dz + x * Math.sin(turn) + z * Math.cos(turn),
+    radii: slice.radii.map((_, i) => sampleSliceRadial(slice, i * 2 * Math.PI / slice.radii.length - turn)),
+  };
+}
+
+export const BODY_PROFILE: BodyProfile = {
+  ...rawProfile,
+  leftLeg: rawProfile.leftLeg.map(poseSlice),
+  rightLeg: rawProfile.rightLeg.map(poseSlice),
+};
 
 function sampleSliceRadial(slice: BodySlice, angle: number): number {
   const n = slice.radii.length;
