@@ -34,8 +34,6 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 // Scene & Camera (telephoto studio framing from midriff to mid-calf)
 const scene = new THREE.Scene();
@@ -46,7 +44,7 @@ const camera = new THREE.PerspectiveCamera(
   20,
 );
 
-const LOOK_TARGET_BASE = new THREE.Vector3(0, 0.675, 0);
+const LOOK_TARGET_BASE = new THREE.Vector3(0, 0.642, 0);
 const BASE_CAM_DIST = 1.48;
 
 let camAngle = 0.08;
@@ -57,7 +55,7 @@ let zoomFactor = 1.0;
 let goalZoom = 1.0;
 
 function updateCameraTransform(): void {
-  const dist = BASE_CAM_DIST / zoomFactor;
+  const dist = BASE_CAM_DIST * THREE.MathUtils.clamp(0.56 / camera.aspect, 1, 1.075) / zoomFactor;
   // Slightly focus toward thigh/hem when zooming in to inspect weave
   const targetY = THREE.MathUtils.lerp(LOOK_TARGET_BASE.y, 0.60, (zoomFactor - 1) / 1.8);
   const cosP = Math.cos(camPitch);
@@ -75,19 +73,26 @@ const hemiLight = new THREE.HemisphereLight(0xdce8ee, 0x2a3b42, 0.92);
 scene.add(hemiLight);
 
 const keyLight = new THREE.DirectionalLight(0xf6f9fc, 1.85);
-keyLight.position.set(1.2, 2.2, 2.1);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(1024, 1024);
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 6;
-keyLight.shadow.camera.left = -0.8;
-keyLight.shadow.camera.right = 0.8;
-keyLight.shadow.camera.top = 1.4;
-keyLight.shadow.camera.bottom = 0;
-keyLight.shadow.bias = -0.0005;
+keyLight.position.set(0.72, 1.05, 2.5);
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0xeed7c6, 0.55);
+// Only a fraction of the studio illumination is occluded by the cloth.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+const softbox = new THREE.DirectionalLight(0xfff3e8, 0.68);
+softbox.position.set(0.2, 3, 1.6);
+softbox.target.position.set(0, 0.7, 0);
+softbox.castShadow = true;
+Object.assign(softbox.shadow.camera, {
+  left: -0.65, right: 0.65, top: 0.65, bottom: -0.65, near: 1, far: 5,
+});
+softbox.shadow.camera.updateProjectionMatrix();
+softbox.shadow.mapSize.set(256, 256);
+softbox.shadow.radius = 10;
+softbox.shadow.blurSamples = 12;
+scene.add(softbox, softbox.target);
+
+const fillLight = new THREE.DirectionalLight(0xffe3d4, 0.83);
 fillLight.position.set(-1.6, 0.9, 1.2);
 scene.add(fillLight);
 
@@ -118,7 +123,6 @@ loader.load(
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
         m.material = skinMat;
-        m.castShadow = true;
         m.receiveShadow = true;
         m.renderOrder = 1;
       }
@@ -663,7 +667,7 @@ function animate(now: number): void {
     );
     const tSkirt = skirt.step(
       FIXED_DT,
-      elapsed,
+      elapsed - accumulator,
       windStrength,
       activeGrab?.kind === 'skirt' ? activeGrab : null,
     );
@@ -687,6 +691,7 @@ function animate(now: number): void {
 
   // Position floating grab hint on the right thigh until dismissed
   if (!hintDismissed) {
+    hintWorldPos.x = window.innerWidth < 560 ? -0.095 : 0.095;
     hintProjected.copy(hintWorldPos).applyMatrix4(subjectGroup.matrixWorld).project(camera);
     const hx = (hintProjected.x * 0.5 + 0.5) * window.innerWidth;
     const hy = (-hintProjected.y * 0.5 + 0.5) * window.innerHeight;

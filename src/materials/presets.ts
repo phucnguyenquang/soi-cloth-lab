@@ -82,7 +82,7 @@ export const SKIRT_PRESETS: SkirtPreset[] = [
     id: 'charcoal-pleat',
     name: 'Xám than sọc kem',
     pattern: 'twill',
-    color: '#2d3138',
+    color: '#41454d',
     accentColor: '#e8e4d8',
     stripeColor: '#e9e5d8',
     roughness: 0.82,

@@ -21,6 +21,7 @@ export class StockingSystem {
   public currentTension = 0;
 
   private tearHistory: { side: 'left' | 'right'; prevTear: Float32Array }[] = [];
+  private readonly moving = new Set<StockingLeg>();
   private tearCooldown = 0;
 
   constructor(material: THREE.Material) {
@@ -34,11 +35,11 @@ export class StockingSystem {
     slices: BodySlice[],
     material: THREE.Material,
   ): StockingLeg {
-    const uSegs = 44;
-    const vSegs = 54;
+    const uSegs = 64;
+    const vSegs = 108;
     const yBottom = 0.175;
-    const yTop = 0.745;
-    const offset = 0.0068; // sleek clearance preventing kneecap poke-through
+    const yTop = 0.759;
+    const offset = 0.00115; // Clearance over the sampled GLB surface
 
     const vertCount = (uSegs + 1) * (vSegs + 1);
     const restPos = new Float32Array(vertCount * 3);
@@ -182,6 +183,8 @@ export class StockingSystem {
 
     for (const leg of this.legs) {
       const isGrabbed = grab !== null && grab.leg === leg;
+      if (isGrabbed) this.moving.add(leg);
+      if (!this.moving.has(leg)) continue;
       const count = leg.strain.length;
       let dirty = false;
 
@@ -262,7 +265,7 @@ export class StockingSystem {
         const ang = Math.atan2(ldz, ldx);
         const exact = sampleSlicesAtY(leg.slices, ny, ang);
         const dist = Math.hypot(ldx, ldz);
-        const minR = exact.r + 0.0062;
+        const minR = exact.r + 0.00095;
         if (dist < minR && dist > 1e-5) {
           const s = minR / dist;
           nx = c.cx + ldx * s;
@@ -294,6 +297,13 @@ export class StockingSystem {
         onTearCreated?.();
       }
 
+      if (!dirty && !isGrabbed && peakTension < 0.001) {
+        leg.pos.set(leg.restPos);
+        leg.vel.fill(0);
+        leg.strain.fill(0);
+        this.moving.delete(leg);
+        dirty = true;
+      }
       if (dirty) {
         (leg.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
         (leg.geometry.getAttribute('aStrain') as THREE.BufferAttribute).needsUpdate = true;

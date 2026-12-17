@@ -92,11 +92,11 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Physical Fresnel grazing-angle density (silky photographic sheer nylon optics)
     float NdotV = clamp(dot(N, V), 0.0, 1.0);
-    float fresnel = pow(1.0 - NdotV, 2.55);
+    float fresnel = pow(1.0 - NdotV, 1.65);
 
     // Denier maps 10D (ultra-sheer) -> 120D (nearly opaque)
     float denierNorm = clamp((uDenier - 10.0) / 110.0, 0.0, 1.0);
-    float baseOpacity = mix(0.34, 0.94, pow(denierNorm, 0.65));
+    float baseOpacity = mix(0.21, 0.94, pow(denierNorm, 0.82));
     // Pulling/stretching thins the yarn slightly
     baseOpacity *= (1.0 - clamp(vStrain * 0.42, 0.0, 0.38));
 
@@ -124,7 +124,11 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 Hside = normalize(sideDir + V);
 
     // Soft anisotropic-like satin sheen along the leg + fine shimmer
-    float specBroad = pow(max(dot(microN, Hkey), 0.0), 18.0) * uSheenIntensity;
+    // Longer reflections along the vertically knitted yarn.
+    float across = dot(T, Hkey);
+    float along = dot(B, Hkey);
+    float specBroad = exp(-24.0 * across * across - 3.5 * along * along)
+                     * max(dot(microN, Hkey), 0.0) * uSheenIntensity;
     float specTight = pow(max(dot(microN, Hkey), 0.0), 64.0) * (uSheenIntensity * 0.55);
     float specSide = pow(max(dot(microN, Hside), 0.0), 28.0) * uSideLight * 0.65;
 
@@ -138,16 +142,15 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     vec3 ambient = albedo * vec3(0.36, 0.40, 0.43);
     vec3 keyContrib = albedo * diffKey * vec3(0.95, 0.97, 1.0) * 0.85;
-    vec3 rimContrib = uSheenColor * pow(1.0 - NdotV, 3.0) * (0.18 + diffRim * 0.25);
+    vec3 rimContrib = uSheenColor * pow(1.0 - NdotV, 3.0) * (0.045 + diffRim * 0.15);
     vec3 sideContrib = (albedo * diffSide * 0.55 + uSheenColor * specSide) * uSideLight;
     vec3 sheenContrib = uSheenColor * (specBroad + specTight) * shimmer;
 
     vec3 finalColor = ambient + keyContrib + rimContrib + sideContrib + sheenContrib;
 
-    // Soft studio tone mapping
-    finalColor = finalColor / (finalColor + vec3(0.75)) * 1.38;
-
     gl_FragColor = vec4(finalColor, opacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 

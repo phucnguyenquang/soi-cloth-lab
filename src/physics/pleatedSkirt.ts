@@ -1,3 +1,4 @@
+import { SelfContact } from './selfContact';
 import * as THREE from 'three';
 import { BODY_PROFILE, collidePointWithBody, sampleSlicesAtY } from './bodyCollider';
 
@@ -5,7 +6,8 @@ interface Constraint {
   a: number;
   b: number;
   rest: number;
-  stiffness: number;
+  compliance: number;
+  lambda: number;
 }
 
 export class PleatedSkirtCloth {
@@ -15,18 +17,20 @@ export class PleatedSkirtCloth {
   public pleatStiffness = 0.7;
   public currentTension = 0;
 
-  private readonly uSegs = 84; // 14 pleats * 6 segs
+  private readonly uSegs = 96; // 16 pleats * 6 segments
   private readonly vSegs = 16;
   private readonly vertCount: number;
   private readonly pos: Float32Array;
   private readonly prevPos: Float32Array;
   private readonly restPos: Float32Array;
   private readonly pinned: Uint8Array;
+  private readonly contacts: SelfContact;
   private readonly constraints: Constraint[] = [];
   private readonly tmpVec = new THREE.Vector3();
 
   constructor(material: THREE.Material) {
     this.vertCount = (this.uSegs + 1) * (this.vSegs + 1);
+    this.contacts = new SelfContact(this.vertCount, this.uSegs);
     this.pos = new Float32Array(this.vertCount * 3);
     this.prevPos = new Float32Array(this.vertCount * 3);
     this.restPos = new Float32Array(this.vertCount * 3);
@@ -35,7 +39,7 @@ export class PleatedSkirtCloth {
     const uvs = new Float32Array(this.vertCount * 2);
 
     const yTop = 0.99; // natural high waist
-    const yBottom = 0.625; // mini skirt mid-thigh hem
+    const yBottom = 0.736; // mini skirt mid-thigh hem
     const numPleats = 16;
 
     // Pre-sample waist and hip contours so the skirt flares smoothly without any mid-skirt kink
@@ -43,18 +47,22 @@ export class PleatedSkirtCloth {
 
     for (let iv = 0; iv <= this.vSegs; iv++) {
       const vFrac = iv / this.vSegs; // 0 = waistband, 1 = hem
-      const y = yTop + vFrac * (yBottom - yTop);
+      const rowY = yTop + vFrac * (yBottom - yTop);
 
       // Smooth A-line flare from waistband down to hem
-      const flare = Math.pow(vFrac, 1.25) * 0.062;
+      const flare = Math.pow(vFrac, 1.42) * 0.061;
       // Pleats emerge smoothly below the fitted waistband
       const pleatMask = THREE.MathUtils.smoothstep(vFrac, 0.14, 0.52);
-      const pleatAmp = 0.0095 * pleatMask * (0.55 + 0.65 * vFrac);
+      const pleatAmp = 0.021 * pleatMask * (0.55 + 0.65 * vFrac);
 
       for (let iu = 0; iu <= this.uSegs; iu++) {
         const idx = iv * (this.uSegs + 1) + iu;
         const uFrac = iu / this.uSegs;
         const ang = uFrac * Math.PI * 2;
+
+        // Cut a gently undulating hem so the trim follows each fold.
+        const phase = ang * numPleats + 0.55 * Math.sin(3 * ang) + vFrac * 0.6;
+        const y = rowY + vFrac ** 3 * (0.005 * Math.sin(phase) + 0.007 * Math.sin(ang * 5));
 
         const sWaist = sampleSlicesAtY(BODY_PROFILE.torso, yTop, ang);
         const sHip = sampleSlicesAtY(BODY_PROFILE.torso, yHipPeak, ang);
@@ -67,8 +75,8 @@ export class PleatedSkirtCloth {
           // Smoothly follow waist-to-hip contour
           const sCur = sampleSlicesAtY(BODY_PROFILE.torso, y, ang);
           const tHip = THREE.MathUtils.smoothstep(yTop - y, 0, yTop - yHipPeak);
-          cx = THREE.MathUtils.lerp(sWaist.cx, sCur.cx, tHip);
-          cz = THREE.MathUtils.lerp(sWaist.cz, sCur.cz, tHip);
+          cx = sCur.cx;
+          cz = sCur.cz;
           baseR = Math.max(sCur.r, THREE.MathUtils.lerp(sWaist.r, sHip.r, tHip));
         } else {
           // Below hip peak, continue cleanly from hip envelope without dipping inward at crotch
@@ -78,8 +86,11 @@ export class PleatedSkirtCloth {
         }
 
         // Crisp knife-pleat wave
-        const pleatWave = Math.sin(uFrac * numPleats * Math.PI * 2);
-        const r = baseR + 0.013 + flare + pleatWave * pleatAmp;
+        const pleatWave = Math.sin(phase);
+        const ease = THREE.MathUtils.smoothstep(vFrac, 0.065, 0.58);
+        const r = iv <= 1
+          ? sampleSlicesAtY(BODY_PROFILE.torso, y, ang).r + 0.0018
+          : baseR + 0.0025 + 0.0105 * ease + flare + pleatWave * pleatAmp;
 
         const x = cx + Math.cos(ang) * r;
         const z = cz + Math.sin(ang) * r;
@@ -122,7 +133,9 @@ export class PleatedSkirtCloth {
       const dx = this.restPos[a * 3] - this.restPos[b * 3];
       const dy = this.restPos[a * 3 + 1] - this.restPos[b * 3 + 1];
       const dz = this.restPos[a * 3 + 2] - this.restPos[b * 3 + 2];
-      this.constraints.push({ a, b, rest: Math.hypot(dx, dy, dz), stiffness });
+      // Convert the original 90 Hz stiffness tuning to unit-mass XPBD compliance.
+      const compliance = (1 - stiffness) / (stiffness * 90 * 90);
+      this.constraints.push({ a, b, rest: Math.hypot(dx, dy, dz), compliance, lambda: 0 });
     };
 
     for (let iv = 0; iv <= this.vSegs; iv++) {
@@ -133,7 +146,7 @@ export class PleatedSkirtCloth {
         addC(a, b, 0.92);
         // Horizontal bending (preserves pleats!)
         const b2 = iv * (this.uSegs + 1) + ((iu + 2) % this.uSegs);
-        addC(a, b2, 0.48);
+        addC(a, b2, 0.68);
 
         if (iv < this.vSegs) {
           const c = (iv + 1) * (this.uSegs + 1) + iu;
@@ -161,7 +174,7 @@ export class PleatedSkirtCloth {
     this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.name = 'pleated_skirt';
     this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
+    this.mesh.receiveShadow = false;
     this.mesh.renderOrder = 3;
   }
 
@@ -179,13 +192,13 @@ export class PleatedSkirtCloth {
     grab: { anchorIdx: number; targetLocal: THREE.Vector3 } | null,
   ): number {
     const dt2 = dt * dt;
-    const damping = 0.984;
+    const damping = 0.979;
     // Heavier fabric falls slightly firmer and resists wind more
     const gravity = -5.6 * (0.75 + (this.weightGsm / 220) * 0.45);
     const windScale = windStrength * (1.25 - (this.weightGsm / 380) * 0.55);
 
     // 1. Verlet integration + subtle breeze + soft pleat memory force
-    const pleatMemory = 4.0 + this.pleatStiffness * 10.0;
+    const pleatMemory = 42 + this.pleatStiffness * 105;
     for (let iv = 0; iv <= this.vSegs; iv++) {
       for (let iu = 0; iu < this.uSegs; iu++) {
         const idx = iv * (this.uSegs + 1) + iu;
@@ -208,8 +221,16 @@ export class PleatedSkirtCloth {
         const vFrac = iv / this.vSegs;
         const wave1 = Math.sin(time * 1.9 + px * 7.0 + py * 4.0);
         const wave2 = Math.cos(time * 1.25 - pz * 6.0);
-        const wx = (0.45 + 0.55 * wave1) * 0.42 * windScale * vFrac;
-        const wz = wave2 * 0.28 * windScale * vFrac;
+        const wx = (0.45 + 0.55 * wave1) * 3.3 * windScale * vFrac;
+        const wz = wave2 * 1.25 * windScale * vFrac;
+
+        // Project gusts onto each moving panel using its two local tangents.
+        const right = i3 + (iu === this.uSegs - 1 ? 1 - this.uSegs : 1) * 3;
+        const above = i3 - (this.uSegs + 1) * 3;
+        const ux = this.pos[right]-px, uy = this.pos[right+1]-py, uz = this.pos[right+2]-pz;
+        const vxPanel = this.pos[above]-px, vyPanel = this.pos[above+1]-py, vzPanel = this.pos[above+2]-pz;
+        const nx = uy*vzPanel-uz*vyPanel, ny = uz*vxPanel-ux*vzPanel, nz = ux*vyPanel-uy*vxPanel;
+        const pressure = 0.55 * (wx*nx + wz*nz) / Math.max(1e-12, nx*nx + ny*ny);
 
         // Gentle spring toward sculpted pleated rest shape so pleats stay crisp
         const rx = this.restPos[i3];
@@ -219,9 +240,9 @@ export class PleatedSkirtCloth {
         const memY = (ry - py) * (pleatMemory * 0.35);
         const memZ = (rz - pz) * pleatMemory;
 
-        this.pos[i3] = px + vx + (wx + memX) * dt2;
-        this.pos[i3 + 1] = py + vy + (gravity + memY) * dt2;
-        this.pos[i3 + 2] = pz + vz + (wz + memZ) * dt2;
+        this.pos[i3] = px + vx + (0.65 * wx + nx * pressure + memX) * dt2;
+        this.pos[i3 + 1] = py + vy + (gravity + ny * pressure + memY + wx * (0.46 + px * 2) * vFrac) * dt2;
+        this.pos[i3 + 2] = pz + vz + (0.65 * wz + nz * pressure + memZ) * dt2;
       }
     }
 
@@ -237,9 +258,10 @@ export class PleatedSkirtCloth {
       const pullDy = grab.targetLocal.y - ay;
       const pullDz = grab.targetLocal.z - az;
       const pullDist = Math.hypot(pullDx, pullDy, pullDz);
+      const reach = 1 / Math.sqrt(1 + (pullDist / 0.29) ** 2);
       peakTension = Math.min(1, pullDist / 0.22);
 
-      const radius = 0.11;
+      const radius = 0.038;
       const inv2R2 = 1 / (2 * radius * radius);
 
       for (let iv = 2; iv <= this.vSegs; iv++) {
@@ -252,9 +274,9 @@ export class PleatedSkirtCloth {
             (this.restPos[i3 + 2] - az) ** 2;
           const w = Math.exp(-d2 * inv2R2);
           if (w > 0.05) {
-            const tx = this.restPos[i3] + pullDx;
-            const ty = this.restPos[i3 + 1] + pullDy;
-            const tz = this.restPos[i3 + 2] + pullDz;
+            const tx = this.restPos[i3] + pullDx * reach;
+            const ty = this.restPos[i3 + 1] + pullDy * reach;
+            const tz = this.restPos[i3 + 2] + pullDz * reach;
             const blend = Math.min(0.85, w * 0.72);
             this.pos[i3] += (tx - this.pos[i3]) * blend;
             this.pos[i3 + 1] += (ty - this.pos[i3 + 1]) * blend;
@@ -266,6 +288,7 @@ export class PleatedSkirtCloth {
 
     // 3. PBD distance constraint iterations
     const iterations = 5;
+    const invDt2 = 1 / dt2;
     for (let iter = 0; iter < iterations; iter++) {
       for (let i = 0; i < this.constraints.length; i++) {
         const c = this.constraints[i];
@@ -275,39 +298,34 @@ export class PleatedSkirtCloth {
         const dx = this.pos[b3] - this.pos[a3];
         const dy = this.pos[b3 + 1] - this.pos[a3 + 1];
         const dz = this.pos[b3 + 2] - this.pos[a3 + 2];
-        const dist = Math.hypot(dx, dy, dz);
+        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
         if (dist < 1e-6) continue;
 
-        const diff = ((dist - c.rest) / dist) * c.stiffness;
-        const pinA = this.pinned[c.a];
-        const pinB = this.pinned[c.b];
-
-        if (!pinA && !pinB) {
-          const h = 0.5 * diff;
-          this.pos[a3] += dx * h;
-          this.pos[a3 + 1] += dy * h;
-          this.pos[a3 + 2] += dz * h;
-          this.pos[b3] -= dx * h;
-          this.pos[b3 + 1] -= dy * h;
-          this.pos[b3 + 2] -= dz * h;
-        } else if (!pinA) {
-          this.pos[a3] += dx * diff;
-          this.pos[a3 + 1] += dy * diff;
-          this.pos[a3 + 2] += dz * diff;
-        } else if (!pinB) {
-          this.pos[b3] -= dx * diff;
-          this.pos[b3 + 1] -= dy * diff;
-          this.pos[b3 + 2] -= dz * diff;
-        }
+        const wa = 1 - this.pinned[c.a];
+        const wb = 1 - this.pinned[c.b];
+        if (!wa && !wb) continue;
+        if (iter === 0) c.lambda = 0;
+        const alpha = c.compliance * invDt2;
+        const delta = (c.rest - dist - alpha * c.lambda) / (wa + wb + alpha);
+        c.lambda += delta;
+        const scale = delta / dist;
+        this.pos[a3] -= dx * scale * wa;
+        this.pos[a3+1] -= dy * scale * wa;
+        this.pos[a3+2] -= dz * scale * wa;
+        this.pos[b3] += dx * scale * wb;
+        this.pos[b3+1] += dy * scale * wb;
+        this.pos[b3+2] += dz * scale * wb;
       }
 
+      if (iter === iterations - 1) this.contacts.solve(this.pos, this.pinned);
+      if (iter % 2 !== 0) continue;
       // 4. Anatomical body collision (keeps skirt cleanly outside hips & thighs)
       for (let iv = 2; iv <= this.vSegs; iv++) {
         for (let iu = 0; iu < this.uSegs; iu++) {
           const idx = iv * (this.uSegs + 1) + iu;
           const i3 = idx * 3;
           this.tmpVec.set(this.pos[i3], this.pos[i3 + 1], this.pos[i3 + 2]);
-          if (collidePointWithBody(this.tmpVec, 0.01)) {
+          if (collidePointWithBody(this.tmpVec, iv < 5 ? 0.0025 : 0.009)) {
             this.pos[i3] = this.tmpVec.x;
             this.pos[i3 + 1] = this.tmpVec.y;
             this.pos[i3 + 2] = this.tmpVec.z;

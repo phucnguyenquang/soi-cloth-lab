@@ -1,10 +1,10 @@
 # Sợi · Phòng Thí Nghiệm Vải 3D
 
-Ứng dụng web tương tác mô phỏng vải 3D thời gian thực bằng **Three.js**, vật lý vải **Verlet / Position-Based Dynamics (PBD)** và shader **Fresnel** cho chất liệu vải mỏng, với giao diện 100% tiếng Việt.
+Ứng dụng web tương tác mô phỏng vải 3D thời gian thực bằng **Three.js**, vật lý vải **Verlet / Extended Position-Based Dynamics (XPBD)** và shader **Fresnel** cho chất liệu vải mỏng, với giao diện 100% tiếng Việt.
 
 ## Tính năng chính
 - **Mô phỏng vải 2 lớp trực tiếp:**
-  - **Chân váy xếp ly:** Vật lý Verlet/PBD với gió động, va chạm giải phẫu 3D, tùy chỉnh trọng lượng vải (`gsm`) và độ đứng nếp ly.
+  - **Chân váy xếp ly:** Tích phân Verlet, ràng buộc XPBD với gió theo hướng bề mặt, tự va chạm giữa các đỉnh, va chạm giải phẫu 3D, tùy chỉnh trọng lượng vải (`gsm`) và độ đứng nếp ly.
   - **Vớ mỏng co giãn:** Shader Fresnel góc nghiêng theo độ dày sợi (`10 D – 120 D`), co giãn đàn hồi theo lực kéo, tạo vết rách khi vượt ngưỡng chịu lực, hỗ trợ **Hoàn tác rách** và **Khâu lại vải**.
 - **8 chất liệu dệt tạo bằng thuật toán (Procedural PBR):**
   - *Vớ mỏng:* Đen mực, Trắng ngọc trai, Lưới đen mảnh, Ren hoa trắng.
@@ -16,6 +16,11 @@
 npm install
 npm run dev
 ```
+
+## Kiểm thử
+- `npm test` chạy 450 bước mô phỏng ở 90 Hz, kiểm tra cạp váy, kéo và thả, khôi phục, tiếp xúc giữa các đỉnh, rách và hoàn tác. Thời gian trung vị và phân vị 95 bao gồm cập nhật hình học, chưa gồm vẽ WebGL.
+- `npm run build` kiểm tra TypeScript và tạo bản phát hành trong `dist/`.
+- Tự va chạm được kiểm tra tại các đỉnh sau mỗi bước. Các cạnh hoặc mặt vẫn có thể xuyên nhau khi kéo nhanh hoặc gấp vải mạnh.
 
 ## Nguồn tài sản 3D & Giấy phép
 - **Mã nguồn:** Giấy phép **MIT** (xem [LICENSE](./LICENSE)).
